@@ -1,18 +1,22 @@
 ﻿import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:provider/provider.dart';
 import '../providers/cart_provider.dart';
 import '../data/address_book.dart';
 import '../data/repositories/order_repository.dart'
     show OrderItemInput, ServerOrder;
 import '../providers/order_provider.dart';
+import '../data/remote/api_service.dart';
+import '../services/device_location.dart';
 import '../theme/app_theme.dart';
 import '../widgets/checkout_failed_dialog.dart';
 import 'dashboard_screen.dart';
+import 'map_picker_screen.dart';
 import 'order_models.dart';
 import 'order_success_screen.dart';
-import 'payment_screen.dart' show PaymentScreen, paymentChangeMethodResult;
+import 'midtrans_payment_screen.dart';
 import 'topup_screen.dart';
 import '../widgets/app_image.dart';
 
@@ -32,8 +36,10 @@ class CheckoutScreen extends StatefulWidget {
 class _CheckoutScreenState extends State<CheckoutScreen> {
   static const int _kurirFee = 5000;
 
-  static const String _voucherCode = 'PANENRAYA';
-  static const int _voucherValue = 5000;
+  // Voucher yang sedang dipasang. Kode dan nilainya berasal dari server
+  // (diatur admin di dashboard), bukan dari konstanta di aplikasi.
+  String _voucherCode = '';
+  int _voucherValue = 0;
 
   int get _saldo => WalletBalance.balance.value;
 
@@ -42,6 +48,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _noteSaved = false;
   bool _loading = false;
   bool _voucherApplied = false;
+  bool _claimingVoucher = false;
+  String? _savedCode; // voucher tersimpan yang masih bisa dipakai
+  int _savedValue = 0;
 
   final _noteC = TextEditingController();
   final _voucherC = TextEditingController();
@@ -57,6 +66,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void initState() {
     super.initState();
     _initializeAddressBook();
+    _loadSavedVoucher();
+  }
+
+  /// Voucher yang pernah disimpan pengguna dan belum terpakai ditawarkan
+  /// langsung di checkout.
+  Future<void> _loadSavedVoucher() async {
+    try {
+      final list = await ApiService.instance.fetchVouchers();
+      for (final v in list) {
+        if (v['bisaDipakai'] == true && v['kode'] is String) {
+          if (mounted) {
+            setState(() {
+              _savedCode = v['kode'] as String;
+              _savedValue = (v['nilai'] as num?)?.toInt() ?? 0;
+            });
+          }
+          return;
+        }
+      }
+    } catch (_) {
+      // Offline / belum login: lewati, pengguna tetap bisa mengetik kode.
+    }
   }
 
   Future<void> _initializeAddressBook() async {
@@ -71,6 +102,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _loadSharedAddresses();
         _addressesReady = true;
       });
+
+      // Segarkan dari server (mis. alamat diubah di perangkat lain).
+      unawaited(AddressBook.load());
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -165,7 +199,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final preserveId = _addresses.isNotEmpty &&
             _selectedAddress >= 0 &&
             _selectedAddress < _addresses.length
-        ? _addresses[_selectedAddress].id
+        ? AddressBook.resolveId(_addresses[_selectedAddress].id)
         : null;
     setState(() => _loadSharedAddresses(preserveId: preserveId));
   }
@@ -365,7 +399,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
   }
 
-  void _applyVoucher() {
+  Future<void> _applyVoucher() async {
+    if (_claimingVoucher) return;
     final code = _voucherC.text.trim().toUpperCase();
 
     if (code.isEmpty) {
@@ -373,14 +408,32 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
 
-    if (code != _voucherCode) {
-      _toast('Kode voucher tidak valid');
-      return;
+    setState(() => _claimingVoucher = true);
+    try {
+      // Server memastikan kode valid, aktif, belum kedaluwarsa, dan belum
+      // pernah dipakai, lalu menyimpannya di voucher pengguna.
+      final voucher = await ApiService.instance.claimVoucher(code);
+      if (!mounted) return;
+      FocusScope.of(context).unfocus();
+      setState(() {
+        _voucherCode = (voucher['kode'] as String?) ?? code;
+        _voucherValue = (voucher['nilai'] as num?)?.toInt() ?? 0;
+        _voucherApplied = true;
+      });
+      _toast(
+        _delivery == DeliveryOption.ambil
+            ? 'Voucher $_voucherCode tersimpan. Berlaku untuk Kurir Desa.'
+            : 'Voucher $_voucherCode berhasil dipasang',
+      );
+    } on ApiException catch (e) {
+      if (mounted) {
+        _toast(e.message);
+      }
+    } catch (_) {
+      _toast('Voucher belum bisa diperiksa. Periksa koneksi internet Anda.');
+    } finally {
+      if (mounted) setState(() => _claimingVoucher = false);
     }
-
-    FocusScope.of(context).unfocus();
-    setState(() => _voucherApplied = true);
-    _toast('Voucher $_voucherCode berhasil dipasang');
   }
 
   void _removeVoucher() {
@@ -421,21 +474,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
-  Future<String?> _openQrisPayment(int total) async {
-    final now = DateTime.now();
-    final ref =
-        'PSD-${now.year}-${now.millisecondsSinceEpoch.toString().substring(7)}';
-
-    return Navigator.push<String>(
+  /// Membuka halaman bayar Midtrans (QRIS / Virtual Account / e-wallet).
+  /// `true` hanya bila server sudah mengonfirmasi lunas.
+  Future<bool> _openMidtransPayment(ServerOrder order, int total) async {
+    final paid = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => PaymentScreen(
-          total: total,
-          orderRef: ref,
-          cartCount: context.read<CartProvider>().items.length,
-        ),
+        builder: (_) =>
+            MidtransPaymentScreen(orderCode: order.kode, total: total),
       ),
     );
+    return paid == true;
   }
 
   Future<void> _submit(_OrderData o) async {
@@ -485,6 +534,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
       final catatanAlamat = _currentAddress.courierNote.trim();
       final catatanUser = _noteSaved ? _noteC.text.trim() : '';
+      final titikAntar = parseCoord(_currentAddress.pickupPoint);
 
       serverOrder = await orderStore.kirimPesanan(
         items: o.items
@@ -499,13 +549,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         delivery:
             _delivery == DeliveryOption.kurir ? 'kurir-desa' : 'ambil-mandiri',
         paymentMethod: _pay == PayMethod.qris
-            ? 'QRIS'
+            ? 'Midtrans'
             : _pay == PayMethod.saldo
                 ? 'Saldo PasarDesa'
                 : 'COD BUMDes',
         landmark: catatanAlamat,
         note: catatanUser,
-        voucherCode: _voucherApplied ? _voucherCode : '',
+        // Ambil Mandiri tidak memakai voucher: kodenya tidak dikirim dan
+        // voucher tetap tersimpan di akun pengguna.
+        voucherCode: (_voucherApplied && _delivery == DeliveryOption.kurir)
+            ? _voucherCode
+            : '',
+        latitude: titikAntar?.latitude,
+        longitude: titikAntar?.longitude,
       );
 
       if (serverOrder.total != o.total) {
@@ -522,7 +578,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       String paymentLabel;
 
       if (_pay == PayMethod.qris) {
-        final paidLabel = await _openQrisPayment(o.total);
+        final paid = await _openMidtransPayment(serverOrder, o.total);
         if (!mounted) {
           try {
             await orderStore.batalkanDiServer(serverOrder.id);
@@ -533,23 +589,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           return;
         }
 
-        if (paidLabel == paymentChangeMethodResult) {
-          await orderStore.batalkanDiServer(serverOrder.id);
-          serverOrder = null;
-          if (!mounted) return;
-          setState(() {
-            _loading = false;
-            _pay = null;
-          });
-          _showNotice(
-            'Pilih metode pembayaran',
-            'metode pembayaran lain.',
-            highlight: 'Silakan pilih',
-          );
-          return;
-        }
-
-        if (paidLabel == null) {
+        if (!paid) {
           await orderStore.batalkanDiServer(serverOrder.id);
           serverOrder = null;
           if (!mounted) return;
@@ -561,7 +601,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           return;
         }
 
-        paymentLabel = paidLabel;
+        paymentLabel = 'Midtrans Lunas';
       } else if (_pay == PayMethod.saldo) {
         paymentLabel = 'Saldo Lunas';
       } else {
@@ -1304,7 +1344,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final isPickup = _delivery == DeliveryOption.ambil;
 
       final description = isPickup
-          ? 'Terpasang, tetapi gratis ongkir hanya berlaku untuk Kurir Desa'
+          ? 'Tidak terpakai untuk Ambil Mandiri. Voucher tetap tersimpan dan bisa dipakai di Kurir Desa'
           : 'Gratis ongkir -Rp ${formatRupiah(discount)}';
 
       return _card(
@@ -1319,10 +1359,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 children: [
                   Row(
                     children: [
-                      const Flexible(
+                      Flexible(
                         child: Text(
                           _voucherCode,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w800,
                             color: AppColors.text,
@@ -1404,7 +1444,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Gratis ongkir Rp ${formatRupiah(_voucherValue)} untuk Kurir Desa',
+                      'Potongan ongkir untuk Kurir Desa. Sekali pakai per akun.',
                       style: const TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
@@ -1431,7 +1471,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       fontWeight: FontWeight.w700,
                     ),
                     decoration: InputDecoration(
-                      hintText: 'Masukkan kode, mis. $_voucherCode',
+                      hintText: 'Masukkan kode voucher',
                       hintStyle: const TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
@@ -1464,7 +1504,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               SizedBox(
                 height: 48,
                 child: ElevatedButton(
-                  onPressed: _applyVoucher,
+                  onPressed: _claimingVoucher ? null : _applyVoucher,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.green,
                     foregroundColor: Colors.white,
@@ -1474,17 +1514,77 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       borderRadius: BorderRadius.circular(13),
                     ),
                   ),
-                  child: const Text(
-                    'Pasang',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
+                  child: _claimingVoucher
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Pasang',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                 ),
               ),
             ],
           ),
+          if (_savedCode != null) ...[
+            const SizedBox(height: 10),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: _claimingVoucher
+                  ? null
+                  : () {
+                      _voucherC.text = _savedCode!;
+                      _applyVoucher();
+                    },
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.green.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.bookmark_rounded,
+                      size: 16,
+                      color: AppColors.green,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Voucher tersimpan: $_savedCode'
+                        '${_savedValue > 0 ? ' · potongan Rp ${formatRupiah(_savedValue)}' : ''}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.text,
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'Pakai',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.green,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -2309,6 +2409,35 @@ class _AddressListSheetState extends State<AddressListSheet> {
                   color: AppColors.text,
                 ),
               ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(
+                    parseCoord(a.pickupPoint) != null
+                        ? Icons.pin_drop_rounded
+                        : Icons.location_off_outlined,
+                    size: 15,
+                    color: parseCoord(a.pickupPoint) != null
+                        ? AppColors.green
+                        : AppColors.muted,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      parseCoord(a.pickupPoint) != null
+                          ? 'Titik peta tersimpan'
+                          : 'Titik peta belum diatur',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: parseCoord(a.pickupPoint) != null
+                            ? AppColors.green
+                            : AppColors.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -2389,18 +2518,7 @@ const List<_LabelOpt> _kLabelOpts = [
   _LabelOpt('Kantor Desa', Icons.account_balance_outlined),
 ];
 
-class _PinSpot {
-  final Alignment align;
-  final String coord;
-
-  const _PinSpot(this.align, this.coord);
-}
-
-const List<_PinSpot> _kPinSpots = [
-  _PinSpot(Alignment(0, -0.1), '-7.5381, 110.8294'),
-  _PinSpot(Alignment(-0.35, 0.1), '-7.5384, 110.8290'),
-  _PinSpot(Alignment(0.35, -0.25), '-7.5379, 110.8298'),
-];
+enum _FormPointSource { saved, gps, manual }
 
 class CheckoutAddressFormScreen extends StatefulWidget {
   final AddressData? initial;
@@ -2419,8 +2537,10 @@ class _CheckoutAddressFormScreenState extends State<CheckoutAddressFormScreen> {
 
   late String _label;
   late bool _isMain;
-  int _pin = 0;
-  bool _pinPreviewSelected = false;
+  LatLng? _point;
+  _FormPointSource _pointSource = _FormPointSource.manual;
+  bool _locating = false;
+  LocationStatus? _locStatus;
 
   bool get _editing => widget.initial != null;
   bool get _lockMain => widget.initial?.isMain ?? false;
@@ -2453,12 +2573,71 @@ class _CheckoutAddressFormScreenState extends State<CheckoutAddressFormScreen> {
         : _kLabelOpts.first.name;
     _isMain = address?.isMain ?? false;
 
-    final savedPin = address?.pickupPoint;
-    final savedPinIndex =
-        _kPinSpots.indexWhere((spot) => spot.coord == savedPin);
-    if (savedPinIndex >= 0) {
-      _pin = savedPinIndex;
-      _pinPreviewSelected = true;
+    final savedPoint = parseCoord(address?.pickupPoint);
+    if (savedPoint != null) {
+      _point = savedPoint;
+      _pointSource = _FormPointSource.saved;
+    } else {
+      // Belum ada titik: otomatis taruh di lokasi pengguna saat ini.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoLocate());
+    }
+  }
+
+  /// Ambil lokasi GPS dan jadikan titik antar.
+  /// [manual] = true bila dipicu tombol "Lokasi Saya" (pesan error ditampilkan).
+  Future<void> _autoLocate({bool manual = false}) async {
+    if (_locating || !mounted) return;
+    setState(() => _locating = true);
+
+    try {
+      final status = await DeviceLocation.ensure(request: false);
+      if (status == LocationStatus.denied) {
+        if (!mounted) return;
+        final proceed = await DeviceLocation.askRationale(context);
+        if (!proceed) {
+          if (mounted) setState(() => _locStatus = status);
+          return;
+        }
+      }
+
+      final result = await DeviceLocation.current(request: true);
+      if (!mounted) return;
+
+      if (result.position == null) {
+        setState(() => _locStatus = result.status);
+        if (manual && result.status == LocationStatus.granted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(const SnackBar(
+              content: Text(
+                'Tidak dapat membaca lokasi. Coba lagi di tempat terbuka.',
+              ),
+            ));
+        }
+        return;
+      }
+
+      setState(() {
+        _locStatus = LocationStatus.granted;
+        _point = LatLng(result.position!.latitude, result.position!.longitude);
+        _pointSource = _FormPointSource.gps;
+      });
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
+  }
+
+  Future<void> _openPicker() async {
+    final result = await Navigator.push<LatLng>(
+      context,
+      MaterialPageRoute(builder: (_) => MapPickerScreen(initial: _point)),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _point = result;
+        _pointSource = _FormPointSource.manual;
+        _locStatus = null;
+      });
     }
   }
 
@@ -2512,8 +2691,8 @@ class _CheckoutAddressFormScreenState extends State<CheckoutAddressFormScreen> {
         dusun: '',
         detail: detail,
         courierNote: '',
-        pickupPoint: _pinPreviewSelected
-            ? _kPinSpots[_pin].coord
+        pickupPoint: _point != null
+            ? formatCoord(_point!.latitude, _point!.longitude)
             : widget.initial?.pickupPoint,
       ),
     );
@@ -2730,8 +2909,76 @@ class _CheckoutAddressFormScreenState extends State<CheckoutAddressFormScreen> {
     );
   }
 
+  String get _pointSourceLabel {
+    switch (_pointSource) {
+      case _FormPointSource.gps:
+        return 'Lokasi Anda saat ini (GPS)';
+      case _FormPointSource.saved:
+        return 'Titik tersimpan';
+      case _FormPointSource.manual:
+        return 'Dipilih di peta';
+    }
+  }
+
+  Widget _locStatusRow() {
+    final status = _locStatus;
+    if (status == null || status == LocationStatus.granted) {
+      return const SizedBox.shrink();
+    }
+
+    VoidCallback? action;
+    String? actionLabel;
+    if (status == LocationStatus.deniedForever) {
+      action = DeviceLocation.openAppSettings;
+      actionLabel = 'Buka Pengaturan';
+    } else if (status == LocationStatus.serviceOff) {
+      action = DeviceLocation.openLocationSettings;
+      actionLabel = 'Aktifkan GPS';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.info_outline_rounded,
+              size: 16, color: Color(0xFFB26A00)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '${DeviceLocation.messageFor(status)} '
+              'Anda tetap bisa memilih titik lewat "Atur di Peta".',
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                color: Color(0xFF7A4B00),
+              ),
+            ),
+          ),
+          if (action != null)
+            TextButton(
+              onPressed: action,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                actionLabel!,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.green,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _mapCard() {
-    final spot = _kPinSpots[_pin];
+    final point = _point;
 
     return Container(
       padding: const EdgeInsets.all(10),
@@ -2745,25 +2992,112 @@ class _CheckoutAddressFormScreenState extends State<CheckoutAddressFormScreen> {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              height: 128,
-              width: double.infinity,
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(painter: _AddrMapPainter()),
-                  ),
-                  Align(
-                    alignment: spot.align,
-                    child: const Icon(
-                      Icons.location_on_rounded,
-                      color: AppColors.green,
-                      size: 36,
+            child: point != null
+                ? GestureDetector(
+                    onTap: _openPicker,
+                    child: Stack(
+                      children: [
+                        MapPinPreview(point: point, height: 150),
+                        Positioned(
+                          left: 8,
+                          top: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x22000000),
+                                  blurRadius: 4,
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _pointSource == _FormPointSource.gps
+                                      ? Icons.gps_fixed_rounded
+                                      : Icons.place_rounded,
+                                  size: 13,
+                                  color: AppColors.green,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  _pointSourceLabel,
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.green,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          right: 8,
+                          bottom: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.6),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text(
+                              'Ketuk untuk ubah',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Container(
+                    height: 150,
+                    color: const Color(0xFFE1EAE4),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _locating
+                            ? const SizedBox(
+                                width: 26,
+                                height: 26,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.6,
+                                  color: AppColors.green,
+                                ),
+                              )
+                            : const Icon(Icons.location_searching_rounded,
+                                size: 30, color: AppColors.green),
+                        const SizedBox(height: 8),
+                        Text(
+                          _locating
+                              ? 'Mengambil lokasi Anda…'
+                              : 'Titik lokasi belum dipilih',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: _kFormText,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
           ),
           const SizedBox(height: 10),
           Row(
@@ -2781,45 +3115,65 @@ class _CheckoutAddressFormScreenState extends State<CheckoutAddressFormScreen> {
                     const Text(
                       'Titik Lokasi Pengiriman',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 13,
                         fontWeight: FontWeight.w900,
                         color: _kFormText,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Koordinat pratinjau: ${spot.coord}',
+                      point == null
+                          ? 'Koordinat: belum ada'
+                          : 'Koordinat: ${formatCoord(point.latitude, point.longitude)}',
                       style: const TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         color: AppColors.muted,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
-              InkWell(
-                onTap: () => setState(() {
-                  _pin = (_pin + 1) % _kPinSpots.length;
-                  _pinPreviewSelected = true;
-                }),
-                borderRadius: BorderRadius.circular(9),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 9,
+            ],
+          ),
+          _locStatusRow(),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _locating ? null : () => _autoLocate(manual: true),
+                  icon: const Icon(Icons.my_location_rounded, size: 18),
+                  label: const Text(
+                    'Lokasi Saya',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900),
                   ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: AppColors.border),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.green,
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: AppColors.green),
+                    minimumSize: const Size(0, 42),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                  child: const Text(
-                    'Ubah Pin',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.green,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _openPicker,
+                  icon: const Icon(Icons.edit_location_alt_rounded, size: 18),
+                  label: const Text(
+                    'Atur di Peta',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.green,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    minimumSize: const Size(0, 42),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                 ),
@@ -2875,47 +3229,6 @@ class _CheckoutAddressFormScreenState extends State<CheckoutAddressFormScreen> {
       ),
     );
   }
-}
-
-class _AddrMapPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final background = Paint()..color = const Color(0xFFE1EAE4);
-    canvas.drawRect(Offset.zero & size, background);
-
-    final road = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 7
-      ..strokeCap = StrokeCap.round;
-    final thinRoad = Paint()
-      ..color = Colors.white.withValues(alpha: 0.8)
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-
-    canvas.drawLine(
-      Offset(0, size.height * 0.62),
-      Offset(size.width, size.height * 0.38),
-      road,
-    );
-    canvas.drawLine(
-      Offset(size.width * 0.3, 0),
-      Offset(size.width * 0.42, size.height),
-      road,
-    );
-    canvas.drawLine(
-      Offset(size.width * 0.72, 0),
-      Offset(size.width * 0.8, size.height),
-      thinRoad,
-    );
-    canvas.drawLine(
-      Offset(0, size.height * 0.2),
-      Offset(size.width * 0.5, size.height * 0.28),
-      thinRoad,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class PaymentChoiceScreen extends StatelessWidget {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../data/remote/api_service.dart';
 import '../data/wallet_history.dart';
 import 'topup_screen.dart' show WalletBalanceCard, formatRupiahId, TopUpScreen;
 
@@ -154,6 +155,28 @@ class VoucherScreen extends StatefulWidget {
 
 class _VoucherScreenState extends State<VoucherScreen> {
   final _code = TextEditingController();
+
+  /// Voucher yang tersimpan di akun (dari server).
+  List<Map<String, dynamic>> _mine = [];
+  bool _loadingMine = true;
+  bool _claiming = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMine();
+  }
+
+  Future<void> _loadMine() async {
+    try {
+      final list = await ApiService.instance.fetchVouchers();
+      if (mounted) setState(() => _mine = list);
+    } catch (_) {
+      // Offline: daftar dibiarkan kosong.
+    } finally {
+      if (mounted) setState(() => _loadingMine = false);
+    }
+  }
   final List<_Voucher> _list = [
     _Voucher(
         'SUBSIDI BUMDES RESMI',
@@ -193,15 +216,91 @@ class _VoucherScreenState extends State<VoucherScreen> {
     super.dispose();
   }
 
-  void _claim() {
+  Future<void> _claim() async {
+    if (_claiming) return;
     final c = _code.text.trim().toUpperCase();
-    if (c == 'SUKOREJOBANGKIT' || c == 'PANENRAYA') {
-      _snack(context, 'Kode $c berhasil diklaim');
+    setState(() => _claiming = true);
+    try {
+      await ApiService.instance.claimVoucher(c);
+      if (!mounted) return;
+      _snack(context, 'Kode $c tersimpan di voucher Anda');
       _code.clear();
-      setState(() {});
-    } else {
-      _snack(context, 'Kode promo tidak valid');
+      await _loadMine();
+    } on ApiException catch (e) {
+      if (mounted) _snack(context, e.message);
+    } catch (_) {
+      if (mounted) {
+        _snack(context, 'Voucher belum bisa diperiksa. Periksa koneksi internet.');
+      }
+    } finally {
+      if (mounted) setState(() => _claiming = false);
     }
+  }
+
+  Widget _myVoucherCard(Map<String, dynamic> v) {
+    final used = v['terpakai'] == true;
+    // Belum terpakai, tapi admin menonaktifkan voucher atau masa berlakunya habis.
+    final inactive = !used && v['bisaDipakai'] != true;
+    final dim = used || inactive;
+    final nilai = (v['nilai'] is num) ? (v['nilai'] as num).toInt() : 0;
+    final keterangan = (v['keterangan'] as String?)?.trim() ?? '';
+    final berlaku = v['berlakuSampai'] as String?;
+    return _box(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          _pill('GRATIS ONGKIR', _gl, _gd, size: 9),
+          const Spacer(),
+          used
+              ? _pill('Sudah dipakai', const Color(0xFFEDEFED), _tg, size: 9.5)
+              : inactive
+                  ? _pill('Tidak berlaku', const Color(0xFFEDEFED), _tg,
+                      size: 9.5)
+                  : _pill('Tersedia', const Color(0xFFFFEDE3), _orange,
+                      size: 9.5),
+        ]),
+        const SizedBox(height: 10),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+                color: dim ? const Color(0xFFEDEFED) : _gl,
+                borderRadius: BorderRadius.circular(10)),
+            child: Icon(Icons.local_offer_outlined, color: dim ? _tg : _g),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${v['kode']}',
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                      color: dim ? _tg : _t)),
+              const SizedBox(height: 3),
+              Text('Potongan ongkir ${formatRupiahId(nilai)}',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w700, color: _gd)),
+              const SizedBox(height: 3),
+              if (keterangan.isNotEmpty) ...[
+                Text(keterangan,
+                    style: const TextStyle(
+                        fontSize: 11.5, color: _tg, height: 1.4)),
+                const SizedBox(height: 3),
+              ],
+              Text(
+                  used
+                      ? 'Voucher ini sekali pakai dan sudah digunakan.'
+                      : inactive
+                          ? 'Voucher ini dinonaktifkan atau sudah lewat masa berlakunya.'
+                          : '${v['syarat'] ?? 'Hanya untuk Kurir Desa.'}'
+                              '${berlaku != null ? ' Berlaku sampai $berlaku.' : ''}',
+                  style: const TextStyle(
+                      fontSize: 11.5, color: _tg, height: 1.4)),
+            ]),
+          ),
+        ]),
+      ]),
+    );
   }
 
   void _use(_Voucher v) {
@@ -245,7 +344,7 @@ class _VoucherScreenState extends State<VoucherScreen> {
           SizedBox(
             height: 46,
             child: ElevatedButton(
-              onPressed: canClaim ? _claim : null,
+              onPressed: (canClaim && !_claiming) ? _claim : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: _gd,
                 disabledBackgroundColor: const Color(0xFF8A938D),
@@ -261,7 +360,7 @@ class _VoucherScreenState extends State<VoucherScreen> {
           ),
         ]),
         const SizedBox(height: 6),
-        const Text('Contoh: SUKOREJOBANGKIT • PANENRAYA',
+        const Text('Contoh: PANENRAYA',
             style: TextStyle(fontSize: 10.5, color: _tg)),
         const SizedBox(height: 14),
         _box(
@@ -316,6 +415,30 @@ class _VoucherScreenState extends State<VoucherScreen> {
           ]),
         ),
         const SizedBox(height: 16),
+        _title('Voucher Saya'),
+        const SizedBox(height: 10),
+        if (_loadingMine)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(
+                child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.4))),
+          )
+        else if (_mine.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 4),
+            child: Text(
+                'Belum ada voucher tersimpan. Masukkan kode di atas untuk menyimpannya.',
+                style: TextStyle(fontSize: 12, color: _tg, height: 1.4)),
+          )
+        else
+          for (final v in _mine) ...[
+            _myVoucherCard(v),
+            const SizedBox(height: 12),
+          ],
+        const SizedBox(height: 10),
         Row(children: [
           _title('Voucher Tersedia'),
           const Spacer(),

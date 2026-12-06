@@ -209,6 +209,66 @@ class ApiService {
         .toList();
   }
 
+  /// Scan produk dari foto: mengirim gambar ke backend (`POST /search/scan`).
+  /// Mengembalikan JSON utuh: `data` (produk berurutan paling cocok), `detections`, `terms`.
+  /// Memakai batas waktu lebih panjang karena inferensi YOLO butuh beberapa detik.
+  Future<Map<String, dynamic>> scanProductImage(String filePath) async {
+    final token = await SecureStorageService.instance.getAccessToken();
+
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('${ApiConfig.api}/search/scan'),
+    )..headers['Accept'] = 'application/json';
+
+    if (token != null && token.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $token';
+    }
+    request.files.add(await http.MultipartFile.fromPath('image', filePath));
+
+    final http.Response response;
+    try {
+      final streamed = await _client.send(request).timeout(
+            const Duration(seconds: 45),
+          );
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw const ApiException(
+        'Analisis foto terlalu lama. Periksa sinyal Anda lalu coba lagi.',
+      );
+    } on SocketException {
+      throw const ApiException(
+        'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    } on http.ClientException {
+      throw const ApiException(
+        'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    }
+
+    Map<String, dynamic>? json;
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map<String, dynamic>) json = decoded;
+    } catch (_) {
+      json = null;
+    }
+
+    final ok = response.statusCode >= 200 && response.statusCode < 300;
+    if (ok && json != null && json['success'] != false) return json;
+
+    if (response.statusCode == 401 && token != null) {
+      onUnauthorized?.call();
+    }
+
+    final message = json?['message'];
+    throw ApiException(
+      message is String && message.isNotEmpty
+          ? message
+          : 'Terjadi kesalahan pada server (${response.statusCode}).',
+      statusCode: response.statusCode,
+    );
+  }
+
   Future<Map<String, dynamic>> createOrder(Map<String, dynamic> payload) async {
     final data = await _send('POST', '/orders', body: payload);
     return Map<String, dynamic>.from(data as Map);
@@ -268,5 +328,24 @@ class ApiService {
 
   Future<void> setPrimaryAddress(int id) async {
     await _send('PATCH', '/addresses/$id/primary');
+  }
+
+  Future<void> deleteAddress(int id) async {
+    await _send('DELETE', '/addresses/$id');
+  }
+
+  /// Voucher yang disimpan pengguna beserta status `terpakai`.
+  Future<List<Map<String, dynamic>>> fetchVouchers() async {
+    final data = await _send('GET', '/vouchers');
+    return (data as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  /// Simpan/klaim kode voucher. Server menolak kode yang tidak valid (404)
+  /// atau sudah pernah dipakai (409).
+  Future<Map<String, dynamic>> claimVoucher(String kode) async {
+    final data = await _send('POST', '/vouchers/klaim', body: {'kode': kode});
+    return Map<String, dynamic>.from(data as Map);
   }
 }

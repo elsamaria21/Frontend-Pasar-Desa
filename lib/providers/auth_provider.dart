@@ -143,7 +143,7 @@ class AuthProvider extends ChangeNotifier {
     orderStore.stopAutoSync();
     await _repository.logout();
     await orderStore.clearLocal();
-    AddressBook.clear();
+    await AddressBook.clear();
     _isAuthenticated = false;
     _currentUser = {};
     _isLoading = false;

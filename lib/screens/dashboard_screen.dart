@@ -18,6 +18,7 @@ import 'profile_features.dart' show SaldoScreen;
 import 'topup_screen.dart';
 import 'order_history_screen.dart' show OrderHistoryScreen;
 import '../widgets/app_image.dart';
+import '../data/remote/api_service.dart';
 import 'camera_search_screen.dart';
 
 class TopCartToast {
@@ -3183,8 +3184,21 @@ Future<List<Product>> searchSimilarProducts(
   XFile image,
   List<Product> catalog,
 ) async {
-  await Future.delayed(const Duration(milliseconds: 1400));
-  return catalog.take(6).toList();
+  final json = await ApiService.instance.scanProductImage(image.path);
+
+  // Backend mengembalikan produk yang sudah diurutkan dari paling cocok.
+  // Dicocokkan ke katalog lokal lewat id agar tampilan kartu sama dengan halaman lain.
+  final rows = json['data'];
+  if (rows is! List) return const <Product>[];
+
+  final byId = {for (final p in catalog) p.id: p};
+  final result = <Product>[];
+  for (final row in rows) {
+    if (row is! Map) continue;
+    final match = byId['${row['id']}'];
+    if (match != null) result.add(match);
+  }
+  return result;
 }
 
 class ImageSearchScreen extends StatefulWidget {
@@ -3327,8 +3341,10 @@ class _ImageSearchScreenState extends State<ImageSearchScreen> {
                   if (snapshot.hasError) {
                     return Column(
                       children: [
-                        const _EmptyProducts(
-                          message: 'Pencarian gagal, coba lagi',
+                        _EmptyProducts(
+                          message: snapshot.error is ApiException
+                              ? (snapshot.error as ApiException).message
+                              : 'Pencarian gagal, coba lagi',
                         ),
                         const SizedBox(height: 10),
                         TextButton(

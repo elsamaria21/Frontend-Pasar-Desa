@@ -121,6 +121,8 @@ class OrderRepository {
     String landmark = '',
     String note = '',
     String voucherCode = '',
+    double? latitude,
+    double? longitude,
   }) async {
     final data = await _api.createOrder({
       'items': items
@@ -136,6 +138,10 @@ class OrderRepository {
       'receiver_name': receiverName,
       'receiver_phone': receiverPhone,
       'delivery_option': delivery,
+      if (latitude != null && longitude != null) ...{
+        'latitude': latitude,
+        'longitude': longitude,
+      },
       if (landmark.trim().isNotEmpty) 'landmark': landmark.trim(),
       if (note.trim().isNotEmpty) 'note': note.trim(),
       if (voucherCode.trim().isNotEmpty)
@@ -157,7 +163,8 @@ class OrderRepository {
     return ServerOrder(
       id: id,
       kode: kode,
-      total: _int(data['total']),
+      // Total yang harus dibayar (subtotal + ongkir - diskon), dihitung server.
+      total: _int(data['totalBayar'] ?? data['total']),
       status: _text(data['status'], 'pending'),
     );
   }
@@ -212,6 +219,13 @@ class OrderRepository {
     final items = <OrderItemsTableCompanion>[];
 
     for (final row in rows) {
+      // Pesanan yang masih menunggu pembayaran Midtrans belum jadi pesanan: tampil setelah lunas.
+      // (Bila tidak dibayar, server membatalkannya sendiri dan stok dikembalikan.)
+      if ('${row['status']}' == 'pending' &&
+          '${row['payment_status']}' == 'menunggu') {
+        continue;
+      }
+
       final serverId = _int(row['id'] ?? row['order_id']);
       final kode = _text(
         row['order_code'] ?? row['kode'],
@@ -236,7 +250,7 @@ class OrderRepository {
           seller: 'PasarDesa Sukorejo',
           dateLabel: _dateLabel(created),
           status: statusFromServer(_text(row['status'], 'pending')).name,
-          total: _int(row['total']),
+          total: _int(row['total_bayar'] ?? row['total']),
           paymentLabel: _text(row['payment_method'], '-'),
           courierTitle: _courierTitle(
             _text(row['delivery_option'] ?? row['delivery'], ''),
