@@ -10,6 +10,12 @@ class Product {
   final double rating;
   final int stock;
 
+  // Label "Terlaris" tidak disimpan di produk: dihitung otomatis dari jumlah terjual (lihat terlarisIds).
+  bool get isTerlaris => terlarisIds.contains(id);
+
+  // Jumlah terjual asli dari server (0 bila belum ada data).
+  int get terjual => terjualById[id] ?? 0;
+
   const Product({
     required this.id,
     required this.name,
@@ -24,69 +30,25 @@ class Product {
   });
 }
 
-final List<Product> products = [
-  Product(
-    id: 'beras',
-    name: 'Beras Pandan Wangi Premium Sukorejo 5kg',
-    shortName: 'Beras Pandan Wangi',
-    seller: 'Poktan Krajan Makmur',
-    category: 'Hasil Tani',
-    price: 68000,
-    unit: '5 kg',
-    image: 'assets/images/beras.png',
-    rating: 4.9,
-    stock: 1,
-  ),
+// Id produk dengan penjualan tertinggi. Diisi ProductRepository setiap kali data produk dimuat dari server.
+final Set<String> terlarisIds = {};
 
-  Product(
-    id: 'jagung',
-    name: 'Jagung Manis Organik Blok Timur',
-    shortName: 'Jagung Manis Organik',
-    seller: 'Poktan Krajan Makmur',
-    category: 'Hasil Tani',
-    price: 12000,
-    unit: '1 kg',
-    image: 'assets/images/jeruk.png',
-    rating: 4.8,
-    stock: 10,
-  ),
+// Jumlah terjual per id produk, dari server.
+final Map<String, int> terjualById = {};
 
-  Product(
-    id: 'telur',
-    name: 'Telur Ayam Kampung (10 butir)',
-    shortName: 'Telur Ayam Kampung',
-    seller: 'Segar Bebas Kimia',
-    category: 'Hasil Tani',
-    price: 25000,
-    unit: '10 butir',
-    image: 'assets/images/telur.png',
-    rating: 4.8,
-    stock: 20,
-  ),
+final List<Product> products = [];
+final List<Product> featuredProducts = [];
 
-  Product(
-    id: 'keripik',
-    name: 'Keripik Singkong Balado 200g',
-    shortName: 'Keripik Singkong',
-    seller: 'UMKM Binaan Desa',
-    category: 'UMKM Desa',
-    price: 12500,
-    unit: '200 g',
-    image: 'assets/images/keripik.png',
-    rating: 4.9,
-    stock: 30,
-  ),
+void setCatalog(List<Product> source) {
+  products
+    ..clear()
+    ..addAll(source);
 
-  Product(
-    id: 'cabai',
-    name: 'Cabai Rawit Merah',
-    shortName: 'Cabai Rawit Merah',
-    seller: 'Petani Pagak',
-    category: 'Hasil Tani',
-    price: 36000,
-    unit: '500 g',
-    image: 'assets/images/keripik.png',
-    rating: 4.7,
-    stock: 12,
-  ),
-];
+  featuredProducts
+    ..clear()
+    ..addAll(source.where((p) => p.stock > 0).take(4));
+}
+
+List<Product> productsOfCategory(String categoryTitle) {
+  return products.where((p) => p.category == categoryTitle).toList();
+}
