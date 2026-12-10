@@ -813,7 +813,6 @@ class VillageCategory {
   final IconData icon;
   final Color background;
   final String subtitle;
-  final String badge;
   final List<String> keywords;
   final Widget Function(Color color, double size)? iconBuilder;
 
@@ -823,7 +822,6 @@ class VillageCategory {
     required this.background,
     required this.keywords,
     this.subtitle = 'Produk Desa',
-    this.badge = 'Produk Desa',
     this.iconBuilder,
   });
 }
@@ -935,7 +933,6 @@ const List<VillageCategory> mainCategories = [
     icon: Icons.eco_outlined,
     background: Color(0xFFDDF5D4),
     subtitle: 'Produk Segar',
-    badge: 'Panen Minggu Ini',
     keywords: ['beras', 'gabah', 'sayur', 'buah', 'jagung', 'cabai', 'tani'],
   ),
   VillageCategory(
@@ -943,7 +940,6 @@ const List<VillageCategory> mainCategories = [
     icon: Icons.storefront_outlined,
     background: Color(0xFFFFE2CF),
     subtitle: 'Produk Olahan',
-    badge: 'Olahan & Kerajinan',
     keywords: ['keripik', 'chips', 'umkm', 'olahan', 'kerajinan'],
   ),
   VillageCategory(
@@ -952,7 +948,6 @@ const List<VillageCategory> mainCategories = [
     iconBuilder: fishIconBuilder,
     background: Color(0xFFFFEFC4),
     subtitle: 'Produk Ternak',
-    badge: 'Segar Hari Ini',
     keywords: ['telur', 'ayam', 'ikan', 'lele', 'nila', 'ternak'],
   ),
   VillageCategory(
@@ -960,7 +955,6 @@ const List<VillageCategory> mainCategories = [
     icon: Icons.shopping_basket_outlined,
     background: Color(0xFFD7F2E8),
     subtitle: 'Kebutuhan Pokok',
-    badge: 'Harga Terjangkau',
     keywords: ['beras', 'minyak', 'gula', 'telur', 'tepung', 'sembako'],
   ),
 ];
@@ -971,7 +965,6 @@ const List<VillageCategory> moreCategories = [
     icon: Icons.grain_rounded,
     background: Color(0xFFFFEFC4),
     subtitle: 'Beras & Gabah',
-    badge: 'Hasil Sawah Desa',
     keywords: ['beras', 'gabah', 'padi'],
   ),
   VillageCategory(
@@ -979,7 +972,6 @@ const List<VillageCategory> moreCategories = [
     icon: Icons.spa_outlined,
     background: Color(0xFFDDF5D4),
     subtitle: 'Sayur Segar',
-    badge: 'Dipetik Pagi Ini',
     keywords: ['sayur', 'bayam', 'kangkung', 'sawi', 'wortel', 'tomat'],
   ),
   VillageCategory(
@@ -988,7 +980,6 @@ const List<VillageCategory> moreCategories = [
     iconBuilder: fruitIconBuilder,
     background: Color(0xFFFFE2CF),
     subtitle: 'Buah Segar',
-    badge: 'Buah Musim Ini',
     keywords: ['buah', 'pisang', 'mangga', 'jeruk', 'apel', 'pepaya'],
   ),
   VillageCategory(
@@ -996,7 +987,6 @@ const List<VillageCategory> moreCategories = [
     icon: Icons.egg_outlined,
     background: Color(0xFFFFEFC4),
     subtitle: 'Produk Ternak',
-    badge: 'Segar Hari Ini',
     keywords: ['telur', 'ayam', 'bebek'],
   ),
   VillageCategory(
@@ -1004,7 +994,6 @@ const List<VillageCategory> moreCategories = [
     icon: Icons.bakery_dining_outlined,
     background: Color(0xFFFFE2CF),
     subtitle: 'Produk Olahan',
-    badge: 'Olahan & Kerajinan',
     keywords: ['keripik', 'chips', 'kue', 'roti', 'olahan', 'snack'],
   ),
   VillageCategory(
@@ -1012,7 +1001,6 @@ const List<VillageCategory> moreCategories = [
     icon: Icons.palette_outlined,
     background: Color(0xFFCCF7F0),
     subtitle: 'Produk Kerajinan',
-    badge: 'Karya Pengrajin',
     keywords: ['kerajinan', 'anyaman', 'bambu', 'batik'],
   ),
   VillageCategory(
@@ -1020,7 +1008,6 @@ const List<VillageCategory> moreCategories = [
     icon: Icons.coffee_outlined,
     background: Color(0xFFFFEFC4),
     subtitle: 'Produk Minuman',
-    badge: 'Racikan Desa',
     keywords: ['kopi', 'teh', 'jahe', 'minuman', 'sirup'],
   ),
   VillageCategory(
@@ -1028,7 +1015,6 @@ const List<VillageCategory> moreCategories = [
     icon: Icons.grass_rounded,
     background: Color(0xFFDDF5D4),
     subtitle: 'Produk Herbal',
-    badge: 'Alami & Sehat',
     keywords: ['herbal', 'toga', 'jamu', 'kunyit', 'temulawak'],
   ),
   VillageCategory(
@@ -1036,7 +1022,6 @@ const List<VillageCategory> moreCategories = [
     icon: Icons.soup_kitchen_outlined,
     background: Color(0xFFE3EEE6),
     subtitle: 'Kebutuhan Rumah',
-    badge: 'Perlengkapan Dapur',
     keywords: ['dapur', 'rumah', 'bumbu', 'sabun'],
   ),
   VillageCategory(
@@ -1044,7 +1029,6 @@ const List<VillageCategory> moreCategories = [
     icon: Icons.handshake_outlined,
     background: Color(0xFFFFE2CF),
     subtitle: 'Karya Warga',
-    badge: 'Buatan Tangan',
     keywords: ['karya', 'warga', 'handmade'],
   ),
 ];
@@ -1603,14 +1587,6 @@ class _HomeBodyState extends State<_HomeBody> {
                     ),
                   ),
                 ),
-                Text(
-                  'Panen Minggu Ini',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF13231C),
-                  ),
-                ),
               ],
             ),
             const SizedBox(height: 14),
@@ -1980,14 +1956,6 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
   }
 }
 
-class _ProductTag {
-  final String text;
-  final Color color;
-  final Color textColor;
-
-  const _ProductTag(this.text, this.color, [this.textColor = Colors.white]);
-}
-
 class CategoryProductCard extends StatelessWidget {
   final Product product;
   final int index;
@@ -2000,110 +1968,18 @@ class CategoryProductCard extends StatelessWidget {
 
   bool get _soldOut => product.stock <= 0;
 
-  static const Color _orange = Color(0xFFE8742A);
-  static const Color _brown = Color(0xFF8A4B2A);
-  static const Color _cream = Color(0xFFFBEFD9);
-  static const Color _creamText = Color(0xFF5A3A1A);
-
-  static const Map<String, _ProductTag> _tags = {
-    'umkm_tempe': _ProductTag('KULINER ASLI', _orange),
-    'umkm_keripik': _ProductTag('FAVORIT WARGA', _orange),
-    'umkm_besek': _ProductTag('KERAJINAN TANGAN', _cream, _creamText),
-    'umkm_sutil': _ProductTag('PRODUK LOKAL', AppColors.green),
-    'ikan_gurame': _ProductTag('SEGAR KOLAM', AppColors.green),
-    'ikan_udang': _ProductTag('FAVORIT WARGA', _orange),
-    'ikan_nila': _ProductTag('PANEN HARIAN', AppColors.green),
-    'ikan_lele': _ProductTag('SUPER GURIH', _orange),
-    'sembako_telur': _ProductTag('SEGAR HARIAN', AppColors.green),
-    'sembako_minyak': _ProductTag('FAVORIT WARGA', _orange),
-    'sembako_gula': _ProductTag('HARGA HEMAT', AppColors.green),
-    'sembako_tepung': _ProductTag('SUPER HALUS', _orange),
-    'beras_premium': _ProductTag('PULEN WANGI', AppColors.green),
-    'beras_merah': _ProductTag('ORGANIK SEHAT', _orange),
-    'beras_pandan': _ProductTag('AROMA WANGI', AppColors.green),
-    'beras_hitam': _ProductTag('BEBAS GULA & SEHAT', _orange),
-    'sayur_bayam': _ProductTag('PULEN WANGI', AppColors.green),
-    'sayur_kangkung': _ProductTag('SEGAR BEREMBUN', AppColors.green),
-    'sayur_cabai': _ProductTag('PEDAS SEGAR', _brown),
-    'sayur_timun': _ProductTag('PANEN HARIAN', AppColors.green),
-    'buah_mangga': _ProductTag('MATANG POHON', _orange),
-    'buah_pepaya': _ProductTag('MANIS SEGAR', _orange),
-    'buah_pisang': _ProductTag('PANEN PAGI', AppColors.green),
-    'buah_naga': _ProductTag('ORGANIK LOKAL', _orange),
-    'ayam_telur': _ProductTag('SEGAR HARIAN', _orange),
-    'ayam_kampung': _ProductTag('AYAM KAMPUNG ASLI', _orange),
-    'ayam_dada': _ProductTag('DAGING POTONG', AppColors.green),
-    'ayam_puyuh': _ProductTag('PANEN HARIAN', _orange),
-    'olahan_keripik': _ProductTag('RENYAH GURIH', _orange),
-    'olahan_bawang': _ProductTag('RENYAH WANGI', AppColors.green),
-    'olahan_sambal': _ProductTag('PEDAS NIKMAT', _brown),
-    'olahan_gula': _ProductTag('100% NIRA AREN', _brown),
-    'kerajinan_besek': _ProductTag('ANYAMAN BAMBU', _brown),
-    'kerajinan_cobek': _ProductTag('TANAH LIAT ASLI', _brown),
-    'kerajinan_spatula': _ProductTag('KAYU JATI LOKAL', _brown),
-    'kerajinan_kuali': _ProductTag('100% ALAMI', _orange),
-    'minuman_jamu': _ProductTag('HERBAL ASLI', _orange),
-    'minuman_kelapa': _ProductTag('PETIK SEGAR', AppColors.green),
-    'minuman_wedang': _ProductTag('HANGAT BERKHASIAT', _orange),
-    'minuman_madu': _ProductTag('100% MURNI', _orange),
-    'herbal_empon': _ProductTag('SEGAR ALAMI', AppColors.green),
-    'herbal_jahe': _ProductTag('100% MURNI', _orange),
-    'herbal_telang': _ProductTag('SIAP SEDUH', AppColors.green),
-    'herbal_bibit': _ProductTag('BIBIT UNGGUL', AppColors.green),
-    'dapur_sendok': _ProductTag('KAYU JATI ASLI', _orange),
-    'dapur_ulekan': _ProductTag('BATU KALI ASLI', _orange),
-    'dapur_bakul': _ProductTag('ANYAMAN HALUS', _orange),
-    'dapur_sapu': _ProductTag('SERAT KUAT', _orange),
-    'karya_tas': _ProductTag('ANYAMAN ROTAN', _orange),
-    'karya_batik': _ProductTag('BATIK ALAM', _orange),
-    'karya_joglo': _ProductTag('KAYU JATI', _orange),
-    'karya_hiasan': _ProductTag('RAJUTAN BOHO', _orange),
-  };
-
-  _ProductTag? get _figmaTag => _soldOut ? null : _tags[product.id];
-
-  String get _tagText {
-    if (_soldOut) return 'STOK HABIS';
-
-    final figmaTag = _figmaTag;
-    if (figmaTag != null) return figmaTag.text;
-
-    if (product.id == 'tani_bayam') return 'FAVORIT WARGA';
-
-    final name = product.shortName.toLowerCase();
-    if (name.contains('madu')) return 'MURNI 100%';
-    if (name.contains('beras') || name.contains('gabah')) return 'PANEN BARU';
-    if (name.contains('jagung') ||
-        name.contains('sayur') ||
-        name.contains('bayam') ||
-        name.contains('telur')) {
-      return 'SEGAR HARIAN';
-    }
-    if (name.contains('keripik') || name.contains('chips')) {
-      return 'FAVORIT WARGA';
-    }
-
-    const cycle = ['PANEN BARU', 'FAVORIT WARGA', 'SEGAR HARIAN', 'MURNI 100%'];
-    return cycle[index % cycle.length];
+  // Satu-satunya label di foto: "Terlaris" (otomatis dari jumlah terjual) atau "Stok Habis".
+  String? get _tagText {
+    if (_soldOut) return 'Stok Habis';
+    if (product.isTerlaris) return 'Terlaris';
+    return null;
   }
 
-  Color get _tagColor {
-    if (_soldOut) return Colors.redAccent;
+  Color get _tagColor => _soldOut ? Colors.redAccent : AppColors.green;
 
-    final figmaTag = _figmaTag;
-    if (figmaTag != null) return figmaTag.color;
+  Color get _tagTextColor => Colors.white;
 
-    final t = _tagText;
-    if (t == 'MURNI 100%' || t == 'FAVORIT WARGA') return _orange;
-    return AppColors.green;
-  }
-
-  Color get _tagTextColor => _figmaTag?.textColor ?? Colors.white;
-
-  String get _buyers {
-    const buyers = ['120+', '85', '64', '210+'];
-    return buyers[index % buyers.length];
-  }
+  String get _buyers => '${product.terjual}';
 
   String _formatNumber(int value) {
     final text = value.toString();
@@ -2186,6 +2062,7 @@ class CategoryProductCard extends StatelessWidget {
                         );
                       },
                     ),
+                    if (_tagText != null)
                     Positioned(
                       left: 8,
                       top: 8,
@@ -2206,7 +2083,7 @@ class CategoryProductCard extends StatelessWidget {
                           ],
                         ),
                         child: Text(
-                          _tagText,
+                          _tagText!,
                           style: TextStyle(
                             color: _tagTextColor,
                             fontSize: 8.5,
@@ -2531,27 +2408,14 @@ class _FigmaProductCard extends StatelessWidget {
     return product.shortName;
   }
 
-  String get _tagText {
-    if (_soldOut) return 'STOK HABIS';
-    if (_has('madu')) return 'MURNI 100%';
-    if (_has('beras') || _has('gabah')) return 'PANEN BARU';
-    if (_has('jagung') || _has('sayur') || _has('bayam') || _has('telur')) {
-      return 'SEGAR HARIAN';
-    }
-    if (_has('keripik') || _has('chips')) return 'FAVORIT WARGA';
-
-    const cycle = ['PANEN BARU', 'FAVORIT WARGA', 'SEGAR HARIAN', 'MURNI 100%'];
-    return cycle[productIndex % cycle.length];
+  // Satu-satunya label di foto: "Terlaris" (otomatis dari jumlah terjual) atau "Stok Habis".
+  String? get _tagText {
+    if (_soldOut) return 'Stok Habis';
+    if (product.isTerlaris) return 'Terlaris';
+    return null;
   }
 
-  Color get _tagColor {
-    if (_soldOut) return Colors.redAccent;
-    final t = _tagText;
-    if (t == 'MURNI 100%' || t == 'FAVORIT WARGA') {
-      return const Color(0xFFE8742A);
-    }
-    return AppColors.green;
-  }
+  Color get _tagColor => _soldOut ? Colors.redAccent : AppColors.green;
 
   String get _unit {
     if (_has('beras') || _has('gabah')) return 'karung';
@@ -2582,13 +2446,7 @@ class _FigmaProductCard extends StatelessWidget {
     return product.rating;
   }
 
-  String get _buyers {
-    if (_has('beras')) return '120+';
-    if (_has('madu')) return '85';
-    if (_has('telur')) return '64';
-    if (_has('keripik') || _has('chips')) return '210+';
-    return '50+';
-  }
+  String get _buyers => '${product.terjual}';
 
   String _formatNumber(int value) {
     final text = value.toString();
@@ -2710,6 +2568,7 @@ class _FigmaProductCard extends StatelessWidget {
                         );
                       },
                     ),
+                    if (_tagText != null)
                     Positioned(
                       left: 8,
                       top: 8,
@@ -2730,7 +2589,7 @@ class _FigmaProductCard extends StatelessWidget {
                           ],
                         ),
                         child: Text(
-                          _tagText,
+                          _tagText!,
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 8.5,

@@ -8,12 +8,10 @@ import 'dashboard_screen.dart' show NotificationCenter;
 import '../widgets/app_image.dart';
 
 class _ProductInfo {
-  final String badge;
   final String guaranteeTitle;
   final String guaranteeText;
   final String sellerName;
   final String sellerAddress;
-  final String sold;
   final int reviewCount;
   final String harvestEstimate;
   final List<List<String>> specs;
@@ -24,12 +22,10 @@ class _ProductInfo {
   final String review;
 
   const _ProductInfo({
-    required this.badge,
     required this.guaranteeTitle,
     required this.guaranteeText,
     required this.sellerName,
     required this.sellerAddress,
-    required this.sold,
     required this.reviewCount,
     required this.harvestEstimate,
     required this.specs,
@@ -45,12 +41,10 @@ _ProductInfo _infoFor(Product p) {
   switch (p.id) {
     case 'beras':
       return const _ProductInfo(
-        badge: 'Panen Raya • Desa Sukorejo',
         guaranteeTitle: 'Garansi Mutu BUMDes Sukorejo',
         guaranteeText: '100% beras asli sawah desa langsung dari petani.',
         sellerName: 'Kelompok Tani Makmur Sejahtera',
         sellerAddress: 'Dusun Krajan, RT 02, Sukorejo',
-        sold: '540+',
         reviewCount: 120,
         harvestEstimate: '3 Hari Lagi',
         specs: [
@@ -77,12 +71,10 @@ _ProductInfo _infoFor(Product p) {
 
     case 'jagung':
       return const _ProductInfo(
-        badge: 'Segar • Desa Sukorejo',
         guaranteeTitle: 'Garansi Mutu BUMDes Sukorejo',
         guaranteeText: 'Jagung manis segar langsung dipetik dari kebun desa.',
         sellerName: 'Kelompok Tani Sumber Rejeki',
         sellerAddress: 'Dusun Krajan, RT 03, Sukorejo',
-        sold: '320+',
         reviewCount: 80,
         harvestEstimate: '2 Hari Lagi',
         specs: [
@@ -105,12 +97,10 @@ _ProductInfo _infoFor(Product p) {
 
     case 'telur':
       return const _ProductInfo(
-        badge: 'Peternak • Desa Sukorejo',
         guaranteeTitle: 'Garansi Mutu BUMDes Sukorejo',
         guaranteeText: 'Telur ayam kampung segar dari peternak desa.',
         sellerName: 'Peternak Ayam Sukorejo',
         sellerAddress: 'Dusun Wetan, RT 01, Sukorejo',
-        sold: '64+',
         reviewCount: 40,
         harvestEstimate: '2 Hari Lagi',
         specs: [
@@ -133,12 +123,10 @@ _ProductInfo _infoFor(Product p) {
 
     case 'keripik':
       return const _ProductInfo(
-        badge: 'UMKM • Desa Sukorejo',
         guaranteeTitle: 'Garansi Mutu BUMDes Sukorejo',
         guaranteeText: 'Dibuat dari bahan pilihan oleh UMKM warga desa.',
         sellerName: 'UMKM Keripik Bu Tini',
         sellerAddress: 'Dusun Krajan, RT 05, Sukorejo',
-        sold: '210+',
         reviewCount: 95,
         harvestEstimate: '3 Hari Lagi',
         specs: [
@@ -161,12 +149,10 @@ _ProductInfo _infoFor(Product p) {
 
     default:
       return _ProductInfo(
-        badge: 'Produk Desa • Sukorejo',
         guaranteeTitle: 'Garansi Mutu BUMDes Sukorejo',
         guaranteeText: 'Produk asli Desa Sukorejo dari penjual terverifikasi.',
         sellerName: p.seller,
         sellerAddress: 'Desa Sukorejo',
-        sold: '50+',
         reviewCount: 20,
         harvestEstimate: '3 Hari Lagi',
         specs: [
@@ -730,12 +716,14 @@ class _DetailScreenState extends State<DetailScreen> {
                         Colors.redAccent,
                         Colors.white,
                       )
-                    : _imageChip(
-                        i.badge,
-                        Colors.white.withValues(alpha: 0.92),
-                        AppColors.green,
-                        icon: Icons.verified_rounded,
-                      ),
+                    : p.isTerlaris
+                        ? _imageChip(
+                            'Terlaris',
+                            Colors.white.withValues(alpha: 0.92),
+                            AppColors.green,
+                            icon: Icons.local_fire_department_rounded,
+                          )
+                        : const SizedBox.shrink(),
               ),
               Positioned(
                 top: 12,
@@ -901,7 +889,7 @@ class _DetailScreenState extends State<DetailScreen> {
         Container(width: 1, height: 12, color: const Color(0xFFD9DEDB)),
         const SizedBox(width: 10),
         Text(
-          'Terjual ${i.sold}',
+          'Terjual ${p.terjual}',
           style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
         ),
       ],
@@ -1921,7 +1909,7 @@ class FarmerStoreScreen extends StatelessWidget {
                     const SizedBox(width: 8),
                     _StoreStat(label: 'Rating', value: '${product.rating}'),
                     const SizedBox(width: 8),
-                    _StoreStat(label: 'Terjual', value: info.sold),
+                    _StoreStat(label: 'Terjual', value: '${product.terjual}'),
                   ],
                 ),
                 const SizedBox(height: 14),

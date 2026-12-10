@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../config/api_config.dart';
 import '../../models/product.dart';
 import '../local/db/app_database.dart';
@@ -8,6 +11,8 @@ class ProductRepository {
   final ApiService _api;
 
   static const Duration cacheValidityDuration = Duration(minutes: 5);
+  static const String _keyTerlaris = 'cache_terlaris_ids';
+  static const String _keyTerjual = 'cache_terjual_by_id';
 
   ProductRepository({AppDatabase? db, ApiService? api})
       : _db = db ?? appDatabase,
@@ -80,6 +85,54 @@ class ProductRepository {
     );
   }
 
+  // Produk terlaris = jumlah `terjual` tertinggi (harus > 0); bila imbang, semuanya dapat label.
+  static Set<String> hitungTerlaris(List<Map<String, dynamic>> rows) {
+    var tertinggi = 0.0;
+    for (final row in rows) {
+      final terjual = _angka(row['terjual']);
+      if (terjual > tertinggi) tertinggi = terjual;
+    }
+    if (tertinggi <= 0) return {};
+    return rows
+        .where((row) => _angka(row['terjual']) == tertinggi)
+        .map((row) => '${row['id']}')
+        .toSet();
+  }
+
+  // Dimuat dari penyimpanan lokal supaya label tetap tampil saat aplikasi dibuka offline.
+  Future<void> loadTerlaris() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      terlarisIds
+        ..clear()
+        ..addAll(prefs.getStringList(_keyTerlaris) ?? const <String>[]);
+      final raw = prefs.getString(_keyTerjual);
+      if (raw != null) {
+        final peta = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        terjualById
+          ..clear()
+          ..addAll(peta.map((k, v) => MapEntry(k, (v as num).toInt())));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _simpanTerlaris(
+    Set<String> ids,
+    Map<String, int> terjual,
+  ) async {
+    terlarisIds
+      ..clear()
+      ..addAll(ids);
+    terjualById
+      ..clear()
+      ..addAll(terjual);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_keyTerlaris, ids.toList());
+      await prefs.setString(_keyTerjual, jsonEncode(terjual));
+    } catch (_) {}
+  }
+
   Future<bool> syncProducts({bool forceRefresh = false}) async {
     try {
       final latestMillis = await _db.getLatestCacheTimestamp();
@@ -96,6 +149,11 @@ class ProductRepository {
       final companions =
           rows.map((r) => _toCompanion(r, nowUtcMillis)).toList();
 
+      // Diisi sebelum data masuk database agar label muncul bersamaan dengan daftar produk.
+      await _simpanTerlaris(
+        hitungTerlaris(rows),
+        {for (final r in rows) '${r['id']}': _angka(r['terjual']).round()},
+      );
       await _db.replaceProductsAtomic(companions);
 
       return true;

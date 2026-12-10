@@ -10,6 +10,12 @@ class Product {
   final double rating;
   final int stock;
 
+  // Label "Terlaris" tidak disimpan di produk: dihitung otomatis dari jumlah terjual (lihat terlarisIds).
+  bool get isTerlaris => terlarisIds.contains(id);
+
+  // Jumlah terjual asli dari server (0 bila belum ada data).
+  int get terjual => terjualById[id] ?? 0;
+
   const Product({
     required this.id,
     required this.name,
@@ -23,6 +29,12 @@ class Product {
     required this.stock,
   });
 }
+
+// Id produk dengan penjualan tertinggi. Diisi ProductRepository setiap kali data produk dimuat dari server.
+final Set<String> terlarisIds = {};
+
+// Jumlah terjual per id produk, dari server.
+final Map<String, int> terjualById = {};
 
 final List<Product> products = [];
 final List<Product> featuredProducts = [];

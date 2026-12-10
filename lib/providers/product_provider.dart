@@ -51,6 +51,7 @@ class ProductProvider extends ChangeNotifier {
   }
 
   void _init() async {
+    await _repository.loadTerlaris();
     _lastSyncTime = await _repository.getLastCacheTime();
     _subscription = _repository.watchProducts().listen((updatedProducts) {
       _products = updatedProducts;
